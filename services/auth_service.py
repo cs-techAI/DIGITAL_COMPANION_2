@@ -1,7 +1,8 @@
 # services/auth_service.py
 import hashlib
 import uuid
-from typing import Optional, Dict, Any
+import bcrypt
+from typing import Optional, Dict, Any, List
 from datetime import datetime
 from models.user import User, UserRole
 # Database service now injected through dependency injection
@@ -18,9 +19,19 @@ class AuthService:
         if not user or not user.is_active:
             return None
         
-        # Verify password
-        password_hash = hashlib.sha256(password.encode()).hexdigest()
-        if user.password_hash != password_hash:
+        # Verify password - support both bcrypt and legacy SHA256
+        try:
+            # Check if it's a bcrypt hash (starts with $2b$)
+            if user.password_hash.startswith('$2b$'):
+                if not bcrypt.checkpw(password.encode('utf-8'), user.password_hash.encode('utf-8')):
+                    return None
+            else:
+                # Legacy SHA256 hash verification
+                password_hash = hashlib.sha256(password.encode()).hexdigest()
+                if user.password_hash != password_hash:
+                    return None
+        except Exception as e:
+            print(f"Password verification error: {e}")
             return None
         
         # Update last login
@@ -42,7 +53,7 @@ class AuthService:
             username=username,
             name=name,
             email=email,
-            password_hash=hashlib.sha256(password.encode()).hexdigest(),
+            password_hash=self._hash_password(password),
             role=role,
             parent_ids=parent_ids,
             created_at=datetime.now().isoformat()
@@ -51,10 +62,34 @@ class AuthService:
         success = self.db.create_user(user)
         return user if success else None
     
+    def create_user(self, username: str, password: str, name: str, email: str, 
+                   role: UserRole) -> bool:
+        """Create new user (simplified interface for admin dashboard)"""
+        try:
+            user = self.register_user(username, name, email, password, role)
+            return user is not None
+        except Exception as e:
+            print(f"Error in create_user: {e}")
+            return False
+    
+    def _hash_password(self, password: str) -> str:
+        """Hash password using bcrypt with salt"""
+        salt = bcrypt.gensalt(rounds=12)  # Strong hashing with 12 rounds
+        hashed = bcrypt.hashpw(password.encode('utf-8'), salt)
+        return hashed.decode('utf-8')
+    
     def _update_last_login(self, user_id: str):
         """Update user's last login timestamp"""
         # This would be implemented in the database service
         pass
+    
+    def get_all_users(self) -> List[User]:
+        """Get all users (admin only)"""
+        try:
+            return self.db.get_all_users()
+        except Exception as e:
+            print(f"Error getting all users: {e}")
+            return []
     
     def check_upload_permission(self, user: User) -> bool:
         """Check if user can upload documents (admin only)"""
@@ -77,6 +112,21 @@ class AuthService:
             # Later: implement class-based restrictions
             return True
         return False
+    
+    def delete_user(self, username: str) -> bool:
+        """Delete user and all associated data (admin only)"""
+        try:
+            # Get user to delete
+            user = self.db.get_user_by_username(username)
+            if not user:
+                return False
+            
+            # Delete user's activities, documents, and other data
+            self.db.delete_user_completely(user.id)
+            return True
+        except Exception as e:
+            print(f"Error deleting user {username}: {e}")
+            return False
 
 # Role-based permission decorators
 def admin_required(func):

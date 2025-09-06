@@ -4,6 +4,7 @@ from services.auth_service import AuthService
 from services.activity_service import ActivityService
 from services.document_service import DocumentService
 from services.rag_service import RAGService
+from services.session_service import session_service
 from models.user import User, UserRole
 from models.activity import StudentActivity, ActivityType
 from ui.components import apply_role_theme, render_role_header, render_document_upload_section, render_user_info_sidebar
@@ -15,6 +16,10 @@ import time
 
 import streamlit as st
 import os
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
 import time
 import tempfile
 import json
@@ -185,6 +190,75 @@ def initialize_session_state():
     # Generate session ID for activity tracking
     if st.session_state.session_id is None:
         st.session_state.session_id = str(uuid.uuid4())
+    
+    # Initialize persistent session ID if not exists
+    if 'persistent_session_id' not in st.session_state:
+        st.session_state.persistent_session_id = None
+
+def check_persistent_session():
+    """Check for existing persistent session and restore user state"""
+    # Clean up expired sessions first
+    session_service.cleanup_expired_sessions()
+    
+    # Check if we have a persistent session ID in query params
+    try:
+        persistent_session_id = st.query_params.get('session', None)
+    except:
+        # Fallback for older Streamlit versions
+        query_params = st.experimental_get_query_params() if hasattr(st, 'experimental_get_query_params') else {}
+        persistent_session_id = query_params.get('session', [None])[0] if query_params.get('session') else None
+    
+    # If no session in URL, check session state
+    if not persistent_session_id:
+        persistent_session_id = st.session_state.persistent_session_id
+    
+    if persistent_session_id:
+        # Try to restore session
+        user_data = session_service.get_session(persistent_session_id)
+        if user_data:
+            # Restore user state
+            st.session_state.authenticated = True
+            st.session_state.persistent_session_id = persistent_session_id
+            
+            # Recreate user object
+            from models.user import User, UserRole
+            st.session_state.current_user = User(
+                id=user_data['id'],
+                username=user_data['username'],
+                name=user_data['name'],
+                email=user_data['email'],
+                password_hash=user_data['password_hash'],
+                role=UserRole(user_data['role'])
+            )
+            st.session_state.username = user_data['username']
+            st.session_state.name = user_data['name']
+            st.session_state.user_role = user_data['role']
+            
+            # Extend session
+            session_service.extend_session(persistent_session_id)
+
+def create_persistent_session(user):
+    """Create a persistent session for the user"""
+    user_data = {
+        'id': user.id,
+        'username': user.username,
+        'name': user.name,
+        'email': user.email,
+        'password_hash': user.password_hash,
+        'role': user.role.value
+    }
+    
+    session_id = session_service.create_session(user_data)
+    if session_id:
+        st.session_state.persistent_session_id = session_id
+        # Update URL to include session (for bookmarking)
+        try:
+            st.query_params['session'] = session_id
+        except:
+            # Fallback for older Streamlit versions
+            st.experimental_set_query_params(session=session_id) if hasattr(st, 'experimental_set_query_params') else None
+    
+    return session_id
 
 
 # Role-based theming moved to ui/components.py
@@ -849,7 +923,7 @@ def get_api_key():
     # Priority 1: Environment variable (for Docker/production)
     api_key = os.getenv("GEMINI_API_KEY")
     if api_key:
-        st.success("✅ API key loaded from environment variables!")
+        st.success(f"✅ API key loaded from environment variables! (length: {len(api_key)})")
         st.session_state.api_key = api_key
         return True
     
@@ -1069,75 +1143,75 @@ def chat_interface():
 
     # Chat input
     # Make sure prompts exists
-prompts = prompts if 'prompts' in locals() else {}
+    prompts = prompts if 'prompts' in locals() else {}
 
-# Chat input (placeholder pulled from prompts["user"] if available)
-if prompt := st.chat_input(prompts.get("user", "Ask me anything...")):
-    # Add user message
-    st.session_state.messages.append({"role": "user", "content": prompt})
+    # Chat input (placeholder pulled from prompts["user"] if available)
+    if prompt := st.chat_input(prompts.get("user", "Ask me anything...")):
+        # Add user message
+        st.session_state.messages.append({"role": "user", "content": prompt})
 
-    # Display user message
-    with st.chat_message("user"):
-        st.markdown(prompt)
+        # Display user message
+        with st.chat_message("user"):
+            st.markdown(prompt)
 
-    # Generate response using RAG service
-    with st.chat_message("assistant"):
-        with st.spinner("Generating comprehensive response..."):
-            current_user = st.session_state.current_user
+        # Generate response using RAG service
+        with st.chat_message("assistant"):
+            with st.spinner("Generating comprehensive response..."):
+                current_user = st.session_state.current_user
 
-            response_data = st.session_state.rag_service.generate_response_with_logging(
-                prompt,
-                current_user,
-                st.session_state.session_id,
-                st.session_state.chatbot,
-                st.session_state.vector_store
-            )
+                response_data = st.session_state.rag_service.generate_response_with_logging(
+                    prompt,
+                    current_user,
+                    st.session_state.session_id,
+                    st.session_state.chatbot,
+                    st.session_state.vector_store
+                )
 
-            response = response_data['response']
-            grounding_result = response_data.get('grounding_result')
-            is_fallback = response_data.get('is_fallback', False)
-            sources = response_data.get('sources', [])
-            is_cached = response_data.get('is_cached', False)
+                response = response_data['response']
+                grounding_result = response_data.get('grounding_result')
+                is_fallback = response_data.get('is_fallback', False)
+                sources = response_data.get('sources', [])
+                is_cached = response_data.get('is_cached', False)
 
-            # Show cache indicator
-            if is_cached:
-                st.info("⚡ Cached response for faster performance")
+                # Show cache indicator
+                if is_cached:
+                    st.info("⚡ Cached response for faster performance")
 
-            # Display response with enhanced formatting
-            st.markdown(response, unsafe_allow_html=True)
+                # Display response with enhanced formatting
+                st.markdown(response, unsafe_allow_html=True)
 
-            # Show grounding information using modular component
-            from ui.components import render_grounding_info, render_sources_info
-            render_grounding_info(grounding_result)
+                # Show grounding information using modular component
+                from ui.components import render_grounding_info, render_sources_info
+                render_grounding_info(grounding_result)
 
-            # Show fallback warning if needed
-            if is_fallback:
-                st.warning("⚠️ Fallback response used due to poor grounding")
+                # Show fallback warning if needed
+                if is_fallback:
+                    st.warning("⚠️ Fallback response used due to poor grounding")
 
-            # Display sources using modular component
-            if sources:
-                formatted_sources = []
-                for source in sources:
-                    if isinstance(source, dict):
-                        formatted_sources.append(source)
-                    else:
-                        formatted_sources.append({
-                            'content': str(source),
-                            'metadata': {'source_file': 'Unknown', 'source_type': 'document'},
-                            'relevance_score': 0.5
-                        })
-                render_sources_info(formatted_sources)
+                # Display sources using modular component
+                if sources:
+                    formatted_sources = []
+                    for source in sources:
+                        if isinstance(source, dict):
+                            formatted_sources.append(source)
+                        else:
+                            formatted_sources.append({
+                                'content': str(source),
+                                'metadata': {'source_file': 'Unknown', 'source_type': 'document'},
+                                'relevance_score': 0.5
+                            })
+                    render_sources_info(formatted_sources)
 
-    # Add assistant message to chat history
-    assistant_message = {
-        "role": "assistant",
-        "content": response,
-        "grounding_result": grounding_result,
-        "is_fallback": is_fallback
-    }
-    if sources:
-        assistant_message["sources"] = sources
-    st.session_state.messages.append(assistant_message)
+        # Add assistant message to chat history
+        assistant_message = {
+            "role": "assistant",
+            "content": response,
+            "grounding_result": grounding_result,
+            "is_fallback": is_fallback
+        }
+        if sources:
+            assistant_message["sources"] = sources
+        st.session_state.messages.append(assistant_message)
 
 
 
@@ -1156,8 +1230,17 @@ def sidebar_controls():
     # Clean logout button
     st.sidebar.markdown("---")
     if st.sidebar.button("🚪 Logout", type="secondary"):
+        # Clear persistent session
+        if st.session_state.get('persistent_session_id'):
+            session_service.delete_session(st.session_state.persistent_session_id)
+            try:
+                st.query_params.clear()
+            except:
+                # Fallback for older Streamlit versions
+                st.experimental_set_query_params() if hasattr(st, 'experimental_set_query_params') else None
+        
         # Clear session state directly
-        for key in ['authenticated', 'username', 'name', 'user_role', 'authentication_status', 'current_user']:
+        for key in ['authenticated', 'username', 'name', 'user_role', 'authentication_status', 'current_user', 'persistent_session_id']:
             if key in st.session_state:
                 del st.session_state[key]
         st.rerun()
@@ -1228,6 +1311,9 @@ def main():
     # Initialize session state first
     initialize_session_state()
     
+    # Check for persistent session before showing login
+    check_persistent_session()
+    
     # Create demo users on first run
     from ui.auth_page import create_demo_users
     create_demo_users(st.session_state.auth_service)
@@ -1278,8 +1364,25 @@ def main():
             render_user_info_sidebar(current_user)
             sidebar_controls()
     
+    elif current_user.role == UserRole.ADMIN:
+        # Admin dashboard with full system management and sidebar
+        col1, col2 = st.columns([3, 1])
+        
+        with col1:
+            from ui.admin_dashboard import render_admin_dashboard
+            render_admin_dashboard(
+                current_user,
+                st.session_state.auth_service,
+                st.session_state.activity_service
+            )
+        
+        with col2:
+            render_document_upload_section(current_user, st.session_state.document_service)
+            render_user_info_sidebar(current_user)
+            sidebar_controls()
+    
     else:
-        # Main chat interface for admin and student
+        # Main chat interface for student
         col1, col2 = st.columns([3, 1])
 
         with col1:

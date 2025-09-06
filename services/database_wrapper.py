@@ -48,6 +48,30 @@ class DatabaseWrapper:
         """Get students for parent (sync)"""
         return self._run_async(self.pg_service.get_students_for_parent(parent_id))
     
+    def get_all_users(self) -> List[User]:
+        """Get all users (sync)"""
+        return self._run_async(self.pg_service.get_all_users())
+    
+    def get_system_analytics(self) -> Dict[str, Any]:
+        """Get real system analytics data"""
+        return self._run_async(self.pg_service.get_system_analytics())
+    
+    def get_user_stats(self) -> Dict[str, Any]:
+        """Get real user statistics"""
+        return self._run_async(self.pg_service.get_user_stats())
+    
+    def get_knowledge_base_stats(self) -> Dict[str, Any]:
+        """Get real knowledge base statistics"""
+        return self._run_async(self.pg_service.get_knowledge_base_stats())
+    
+    def get_performance_metrics(self) -> Dict[str, Any]:
+        """Get performance metrics"""
+        return self._run_async(self.pg_service.get_performance_metrics())
+    
+    def get_security_metrics(self) -> Dict[str, Any]:
+        """Get security metrics"""
+        return self._run_async(self.pg_service.get_security_metrics())
+    
     # Activity operations (sync interface)
     def log_activity(self, activity: StudentActivity) -> bool:
         """Log activity (sync)"""
@@ -66,11 +90,33 @@ class DatabaseWrapper:
         """Cache response (sync)"""
         return self._run_async(self.pg_service.cache_response(query, response_data))
     
+    # Document persistence methods
+    def save_document_chunks(self, document_id: str, filename: str, file_type: str, 
+                           chunks: List[str], metadata: List[Dict], uploaded_by: str) -> bool:
+        """Save document chunks to database for persistence"""
+        return self._run_async(self.pg_service.save_document_chunks(
+            document_id, filename, file_type, chunks, metadata, uploaded_by))
+    
+    def load_all_document_chunks(self) -> tuple[List[str], List[Dict]]:
+        """Load all document chunks from database"""
+        return self._run_async(self.pg_service.load_all_document_chunks())
+    
+    def delete_document(self, filename: str) -> bool:
+        """Delete document and all its chunks"""
+        return self._run_async(self.pg_service.delete_document(filename))
+    
+    def delete_user_completely(self, user_id: str) -> bool:
+        """Delete user and all associated data completely"""
+        return self._run_async(self.pg_service.delete_user_completely(user_id))
+    
+    def get_all_documents(self) -> List[Dict[str, Any]]:
+        """Get all document metadata for management interface"""
+        return self._run_async(self.pg_service.get_all_documents())
+    
     # Compatibility methods for existing code
     def create_user(self, user: User) -> bool:
-        """Create user - not implemented for production use"""
-        print("⚠️ User creation not implemented in PostgreSQL wrapper")
-        return False
+        """Create user in PostgreSQL"""
+        return self._run_async(self.pg_service.create_user(user))
     
     def __del__(self):
         """Cleanup"""

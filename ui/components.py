@@ -87,26 +87,26 @@ def apply_role_theme(role: str):
 def render_role_header(role: str, name: str):
     """Render clean AERO role-specific header"""
     role_config = {
-        'admin': {'emoji': '🔧', 'title': 'System Administration'},
-        'student': {'emoji': '🚀', 'title': 'Learning Hub'}, 
-        'teacher': {'emoji': '📊', 'title': 'Analytics Dashboard'}, 
-        'parent': {'emoji': '👨‍👩‍👧‍👦', 'title': 'Student Progress'}
+        'admin': {'title': 'System Administration'},
+        'student': {'title': 'Learning Hub'}, 
+        'teacher': {'title': 'Analytics Dashboard'}, 
+        'parent': {'title': 'Student Progress'}
     }
     
-    config = role_config.get(role, {'emoji': '🚀', 'title': 'AERO Assistant'})
-    st.markdown(f'<div class="role-header">{config["emoji"]} AERO - {config["title"]} | {name}</div>', 
+    config = role_config.get(role, {'title': 'AERO Assistant'})
+    st.markdown(f'<div class="role-header">AERO - {config["title"]} | {name}</div>', 
                 unsafe_allow_html=True)
 
 def render_document_upload_section(current_user: User, document_service: DocumentService):
     """Render document upload section with role-based access"""
-    st.sidebar.header("📁 Knowledge Base Management")
+    st.sidebar.header("Knowledge Base Management")
     
     # Check if user is admin
     if current_user and current_user.role == UserRole.ADMIN:
-        st.sidebar.success("🔧 **Admin Access** - Document Upload Enabled")
+        st.sidebar.success("**Admin Access** - Document Upload Enabled")
         
         # File upload tabs for admin
-        tab1, tab2, tab3 = st.sidebar.tabs(["📄 Documents", "🎥 Videos", "🌐 YouTube"])
+        tab1, tab2, tab3 = st.sidebar.tabs(["Documents", "Videos", "YouTube"])
         
         with tab1:
             uploaded_files = st.file_uploader(
@@ -116,7 +116,7 @@ def render_document_upload_section(current_user: User, document_service: Documen
                 help="Upload PDF or TXT files to shared knowledge base"
             )
 
-            if uploaded_files and st.button("🔄 Process Documents", key="process_docs"):
+            if uploaded_files and st.button("Process Documents", key="process_docs"):
                 document_service.process_documents_admin(uploaded_files, current_user, st.session_state.vector_store)
 
         with tab2:
@@ -127,7 +127,7 @@ def render_document_upload_section(current_user: User, document_service: Documen
                 help="Upload video files for transcription"
             )
 
-            if uploaded_videos and st.button("🎬 Process Videos", key="process_videos"):
+            if uploaded_videos and st.button("Process Videos", key="process_videos"):
                 document_service.process_videos_admin(uploaded_videos, current_user, st.session_state.vector_store)
 
         with tab3:
@@ -137,21 +137,21 @@ def render_document_upload_section(current_user: User, document_service: Documen
                 help="Enter YouTube video URL"
             )
 
-            if youtube_url and st.button("📺 Process YouTube", key="process_youtube"):
+            if youtube_url and st.button("Process YouTube", key="process_youtube"):
                 document_service.process_youtube_admin(youtube_url, current_user, st.session_state.vector_store)
     else:
         # Non-admin users see read-only info
         role = current_user.role.value if current_user else 'student'
-        st.sidebar.info(f"📚 **{role.title()} Access** - Query Only")
-        st.sidebar.warning("⚠️ Only administrators can upload documents to the shared knowledge base.")
+        st.sidebar.info(f"**{role.title()} Access** - Query Only")
+        st.sidebar.warning("Only administrators can upload documents to the shared knowledge base.")
     
     # Display shared knowledge base stats for all users
     if st.session_state.documents:
-        st.sidebar.subheader("📚 Shared Knowledge Base")
+        st.sidebar.subheader("Shared Knowledge Base")
         st.sidebar.info(f"Total chunks: {len(st.session_state.documents)}")
         
         # Grounding settings for all users
-        st.sidebar.subheader("🎯 Query Settings")
+        st.sidebar.subheader("Query Settings")
         st.session_state.grounding_threshold = st.sidebar.slider(
             "Response Confidence Threshold",
             min_value=0.0,
@@ -163,7 +163,7 @@ def render_document_upload_section(current_user: User, document_service: Documen
 
         # Only admin can clear knowledge base
         if current_user and current_user.role == UserRole.ADMIN:
-            if st.sidebar.button("🗑️ Clear Knowledge Base (Admin)"):
+            if st.sidebar.button("Clear Knowledge Base (Admin)"):
                 st.session_state.documents = []
                 from DIGITAL_COMPANION_APP import RAGVectorStore
                 st.session_state.vector_store = RAGVectorStore(st.session_state.embeddings_model)
@@ -175,9 +175,9 @@ def render_user_info_sidebar(current_user: User):
     if current_user:
         st.sidebar.markdown(f"""
         <div class="metric-card">
-            <strong>👤 User:</strong> {current_user.name}<br>
-            <strong>🎭 Role:</strong> {current_user.role.value.title()}<br>
-            <strong>📧 Session:</strong> Active
+            <strong>User:</strong> {current_user.name}<br>
+            <strong>Role:</strong> {current_user.role.value.title()}<br>
+            <strong>Session:</strong> Active
         </div>
         """, unsafe_allow_html=True)
 
@@ -188,15 +188,15 @@ def render_grounding_info(grounding_result: Dict[str, Any]):
         
     # Color code based on grounding quality
     if grounding_result['confidence'] >= 0.8:
-        confidence_color = "🟢"
+        confidence_color = "High"
     elif grounding_result['confidence'] >= 0.6:
-        confidence_color = "🟡"
+        confidence_color = "Medium"
     else:
-        confidence_color = "🔴"
+        confidence_color = "Low"
 
-    st.markdown(f"{confidence_color} **Grounding Confidence:** {grounding_result['confidence']:.2f}")
+    st.markdown(f"**Grounding Confidence ({confidence_color}):** {grounding_result['confidence']:.2f}")
 
-    with st.expander("🔍 Grounding Details"):
+    with st.expander("Grounding Details"):
         st.write(f"**Well Grounded:** {'Yes' if grounding_result['is_grounded'] else 'No'}")
         st.write(f"**Text Overlap:** {grounding_result['text_overlap']:.2f}")
         st.write(f"**Semantic Similarity:** {grounding_result['semantic_similarity']:.2f}")
@@ -207,7 +207,7 @@ def render_sources_info(sources: List[Dict[str, Any]]):
     if not sources:
         return
         
-    with st.expander("📚 Sources"):
+    with st.expander("Sources"):
         for i, source in enumerate(sources):
             st.markdown(f"**Source {i + 1}** (Relevance: {source.get('relevance_score', 0):.2f})")
             metadata = source.get('metadata', {})

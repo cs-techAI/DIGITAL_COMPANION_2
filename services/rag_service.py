@@ -68,12 +68,20 @@ class RAGService:
         response_data = chatbot.generate_response(query, context)
         response_time_ms = int((time.time() - start_time) * 1000)
         
+        # Handle case where chatbot returns None
+        if not response_data:
+            response_data = {
+                'response': 'I apologize, but I encountered an error generating a response. Please try again.',
+                'grounding_result': {'is_grounded': False, 'confidence': 0.0, 'reason': 'Generation error'}
+            }
+        
         # Cache the response for future use (store full sources for UI)
+        grounding_result = response_data.get('grounding_result', {}) if response_data else {}
         cache_data = {
-            'response': response_data['response'],
-            'grounding_result': response_data.get('grounding_result'),
+            'response': response_data.get('response', 'No response generated') if response_data else 'No response generated',
+            'grounding_result': grounding_result,
             'sources': sources,  # Full search results for UI display
-            'grounding_confidence': response_data.get('grounding_result', {}).get('confidence')
+            'grounding_confidence': grounding_result.get('confidence', 0.0) if grounding_result else 0.0
         }
         self.db.cache_response(query, cache_data)
         
@@ -87,19 +95,19 @@ class RAGService:
                 student_id=current_user.id,
                 session_id=session_id,
                 query=query,
-                response=response_data['response'],
+                response=response_data.get('response', 'No response') if response_data else 'No response',
                 sources=source_files,
                 response_time_ms=response_time_ms,
-                grounding_confidence=response_data.get('grounding_result', {}).get('confidence')
+                grounding_confidence=grounding_result.get('confidence', 0.0) if grounding_result else 0.0
             )
         
         return {
-            'response': response_data['response'],
-            'grounding_result': response_data.get('grounding_result'),
+            'response': response_data.get('response', 'No response generated') if response_data else 'No response generated',
+            'grounding_result': response_data.get('grounding_result', {}) if response_data else {},
             'sources': sources,
             'is_cached': False,
             'response_time_ms': response_time_ms,
-            'is_fallback': response_data.get('is_fallback', False)
+            'is_fallback': response_data.get('is_fallback', False) if response_data else False
         }
     
     def get_relevant_context(self, query: str, vector_store, k: int = 5) -> tuple[str, List[Dict]]:
